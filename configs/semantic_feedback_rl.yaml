@@ -1,0 +1,186 @@
+# Semantic Feedback-guided Flow RL 主配置文件
+# 所有阶段性开关遵循任务书第 12 节初始定义
+
+model_path: /data/shangguanrz/pic-edit-models/Qwen-Image-2.1
+base_sha256_file: /data/shangguanrz/LoRA/experiments/qwen21-hand-prior-lora/output/dual-20261128T053122Z/train-l1/base.sha256
+base_manifest_sha256: 12075ae6ef2eed213190c27893db7816893dcc409ba2094a6bd6b8a90db51139
+models_root: /data/shangguanrz/pic-edit-models/repo-models
+output_root: /data/shangguanrz/pic-edit-experiments/semantic-feedback-flow-rl
+
+train_lora: true
+enable_native_adapter: false
+judge_backend: gemini_cli
+enable_dynamic_rubric: true
+enable_spatial_rl: true
+enable_semantic_correction: true
+enable_correction_sft: true
+enable_velocity_distillation: false
+enable_on_policy_distillation: false
+enable_temporal_credit: false
+rollout_group_size: 8
+prompt_exploration:
+  enabled: false
+  mode: mixed_2_2_2_2
+  evidence_mode: deployment-compatible
+  prompt_bank_path: null
+max_correction_rounds: 1
+enable_reference_kl: true
+seed: 42
+# 无反馈固定 seed 评测所用的种子；rollout 与纠错不使用它
+eval_seed: null
+
+lora:
+  rank: 32
+  alpha: 32
+  dropout: 0.0
+  # 由 check-env 对 QwenImage21Transformer2DModel 实测确认后锁定
+  target_modules:
+    - attn.to_q
+    - attn.to_k
+    - attn.to_v
+    - attn.to_out.0
+    - img_mlp.proj
+    - img_mlp.gate_layer
+    - img_mlp.out
+  include_text_stream: false
+  init_from: null
+  init_sha256: null
+  adapter_name: semantic_rl
+
+rl:
+  lr: 1.0e-5
+  weight_decay: 0.0
+  group_size: 8
+  groups_per_update: 4
+  steps: 10
+  eval_steps: 20
+  sde_steps: [1, 2, 3]
+  sde_mode: cycle
+  sde_window: null  # early / middle / late / spread，仅用于 10 步单次回放
+  noise_level: 0.7
+  clip: 1.0e-3
+  beta_kl: 1.0e-3
+  replay_epochs: 1
+  max_grad: 1.0
+  precision: bf16
+  resolution: 512
+  gradient_checkpointing: true
+  save_every: 5
+  replay_tolerance: 1.0e-4
+  region_objective: region_proxy
+  lambda_region: 1.0
+  lambda_global: 0.5
+  global_weights:
+    pose: 0.36
+    identity: 0.32
+    background: 0.12
+    # 严重结构判定只用于质量门禁，姿态、身份、源图背景等独立聚合
+    preserve_clothing: 0.15
+    person_count: 0.05
+  # --reward-profile balanced 启用固定类别预算与类内等权。基线保留原参数。
+  category_weights: null
+  pose_oks_target: null
+  spatialflow_beta: 0.7
+  spatialflow_tau: 0.01
+  spatialflow_alpha_max: 0.5
+  spatialflow_warmup_steps: 0  # 短程对照固定 alpha，历史配置仍可指定 500
+  gradient_diagnostics: false
+  localize_rewards: true
+  severe_mix: clip  # preserve_negative 作为独立对照
+  masked_min_valid: null
+  shuffle_pool: false
+  max_skipped_batches: 0
+  trust_limits: null
+  require_visibility_review: false
+  post_update_samples: 0  # 每组审计候选数，0 关闭
+  save_all_step_latents: false
+
+judge:
+  backend: gemini_cli
+  hand_attributes: false  # --hand-attributes 使用五项可见证据细分手部评分
+  model: gemini-4-hydrogen-high
+  model_revision: gemini-4-hydrogen-high@agy-1.5.30
+  base_url: ""
+  local_model_path: null
+  input_mode: 3
+  concurrency: 1
+  rpm: 60
+  timeout_s: 900.0
+  max_retries: 0
+  schema_retries: 2
+  temperature: 0.0
+  max_tokens: 6144
+  logprobs: false
+  top_logprobs: 5
+  reasoning_effort: high
+  use_json_schema: true
+  crop_margin: 0.25
+  cache_root: /data/shangguanrz/pic-edit-experiments/RL/semantic-feedback-flow-rl/hydrogen-high-cache
+  # 外部 Judge 上送类别白名单。null 不限制类别，真人 RGB、合成图和骨架图均可上送；填写列表后仅放行列出的类别
+  allowed_upload_classes: null
+  # 付费 HTTP 原始回执目录（null 不落盘）；对明确低质量候选重复评价 repeat_count 次
+  receipt_root: null
+  repeat_count: 1
+  repeat_max_score: 2
+  repeat_max_candidates: 4
+  budget:
+    max_total_tokens: 30000000
+    max_cost_cny: 150.0
+  on_invalid_policy: skip_group
+
+region:
+  credit_protocol: separated
+  visibility_policy: review
+  min_valid: 4
+  std_floor: 0.05
+  min_confidence: 0.5
+  dilate: 0.15
+  soft_sigma_px: 8.0
+  min_hand_joints: 8
+  min_hand_diagonal_px: 24.0
+  min_face_joints: 3
+  interaction_proximity_ratio: 0.08
+  bbox_iou_threshold: 0.10
+  bbox_prior_expand: 1.5
+
+correction:
+  mode: image_conditioned
+  max_rounds: 1
+  min_target_score_gain: 0.75
+  max_overall_drop: 0.25
+  min_confidence: 0.6
+  max_pose_oks_drop: 0.03
+  max_id_cos_drop: 0.03
+  max_bg_drop: 0.03
+
+sft:
+  mode: feedback_free
+  weighting: region_balanced_v1
+  lr: 1.0e-5
+  weight_decay: 0.0
+  max_grad: 1.0
+  region_weights:
+    global: 0.10
+    hands: 0.35
+    face: 0.20
+    body: 0.25
+    background: 0.10
+
+distill:
+  mode: offline
+  error_alpha: 2.0
+  require_teacher_evidence: true
+  teacher_update_mode: frozen
+  ema_decay: 0.999
+  periodic_update_steps: 50
+  lr: 1.0e-5
+  max_grad: 1.0
+
+joint:
+  schedule: alternating
+  cycle: [rl, sft, distill]
+  lambda_rl: 1.0
+  lambda_distill: 0.5
+  lambda_sft: 0.25
+  beta_kl: 1.0e-3
+  max_aux_grad_ratio: 2.0

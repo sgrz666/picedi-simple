@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.pytest_cache/
+
+# 模型权重与大型张量（本仓库不收录）
+*.pt
+*.safetensors
+*.bin
+*.npy
+*.npz
+
+# 实验产物与外部数据盘
+experiments/
+datasets/
+models/
+reports/
+research/
+output/
+outputs/
+results/
+visualization/
+.workbuddy-ai/
+
+# 本地环境
+.env
+.venv/
